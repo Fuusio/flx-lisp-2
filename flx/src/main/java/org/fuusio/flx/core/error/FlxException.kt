@@ -18,29 +18,33 @@
 package org.fuusio.flx.core.error
 
 import org.fuusio.flx.core.vm.Ctx
+import java.lang.ref.WeakReference
 
 abstract class FlxException(val ctx: Ctx) : IllegalStateException()
 
 /**
  * The innermost form whose evaluation an exception came out of, so that the editor can show a
  * runtime error on the exact form rather than on its top-level line. Recorded once per exception,
- * by the first (innermost) form it passes; FLX sessions run one at a time.
+ * by the first (innermost) form it passes; the exception is held weakly so it never pins a [Ctx]
+ * or [org.fuusio.flx.core.vm.FlxVM] past the caller's catch block.
  */
 object FormTrace {
-    @Volatile private var throwable: Throwable? = null
-    @Volatile private var form: Any? = null
+    private class Entry(val error: WeakReference<Throwable>, val form: Any)
+
+    @Volatile private var current: Entry? = null
 
     fun record(error: Throwable, failed: Any) {
-        if (throwable === error) return
-        throwable = error
-        form = failed
+        if (current?.error?.get() === error) return
+        current = Entry(WeakReference(error), failed)
     }
 
     /** The form [error] came out of, or null when it did not come out of a form. */
-    fun formOf(error: Throwable): Any? = if (throwable === error) form else null
+    fun formOf(error: Throwable): Any? {
+        val entry = current ?: return null
+        return if (entry.error.get() === error) entry.form else null
+    }
 
     fun clear() {
-        throwable = null
-        form = null
+        current = null
     }
 }

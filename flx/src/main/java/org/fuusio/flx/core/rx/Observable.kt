@@ -23,31 +23,50 @@ import org.fuusio.flx.core.vm.*
 abstract class Observable(protected val ctx: Ctx) : VmObserver {
 
     protected var errorMessage = "Unknown error"
+    @Volatile
     protected var executionState: ExecutionState = ExecutionState.IDLE
     protected lateinit var subscription: Subscription
 
     private val observerFunctions = mutableListOf<FunctionObject>()
 
     fun subscribe(observer: FunctionObject): Subscription {
-        observerFunctions.add(observer)
+        synchronized(observerFunctions) {
+            observerFunctions.add(observer)
+        }
         subscription = Subscription(this, observer)
         return subscription
     }
 
     fun unsubscribe(subscription: Subscription) {
-        observerFunctions.remove(subscription.observer)
+        synchronized(observerFunctions) {
+            observerFunctions.remove(subscription.observer)
+        }
     }
 
     fun dispatch(ctx: Ctx, eventArgs: Array<Any>) {
-        observerFunctions.forEach { function -> function.call(ctx, eventArgs) }
+        if (!executionState.isStarted()) return
+        val snapshot = synchronized(observerFunctions) { observerFunctions.toList() }
+        snapshot.forEach { function -> function.call(ctx, eventArgs) }
     }
 
     fun start(): Boolean =
         when (executionState) {
             ExecutionState.IDLE -> {
-                ctx.getFlxVm().addObserver(this)
+                val vm = ctx.getFlxVm()
                 executionState = ExecutionState.STARTED
-                doStart()
+                val started = try {
+                    doStart()
+                } catch (e: Exception) {
+                    errorMessage = e.message ?: e.javaClass.simpleName
+                    false
+                }
+                if (started) {
+                    vm.addObserver(this)
+                    true
+                } else {
+                    executionState = ExecutionState.IDLE
+                    false
+                }
             }
             else -> { false }
         }
@@ -55,8 +74,8 @@ abstract class Observable(protected val ctx: Ctx) : VmObserver {
     fun pause() {
         when (executionState) {
             ExecutionState.STARTED -> {
-                doPause()
                 executionState = ExecutionState.PAUSED
+                doPause()
             }
             else -> {}
         }
@@ -65,8 +84,8 @@ abstract class Observable(protected val ctx: Ctx) : VmObserver {
     fun resume() {
         when (executionState) {
             ExecutionState.PAUSED -> {
-                doResume()
                 executionState = ExecutionState.STARTED
+                doResume()
             }
             else -> {}
         }
@@ -75,11 +94,12 @@ abstract class Observable(protected val ctx: Ctx) : VmObserver {
     fun stop() {
         when (executionState) {
             ExecutionState.STARTED, ExecutionState.PAUSED -> {
-                val vm = ctx.getFlxVm()
-                vm.removeObserver(this)
-                doStop()
-                vm.dispose()
                 executionState = ExecutionState.STOPPED
+                ctx.vm?.removeObserver(this)
+                doStop()
+                synchronized(observerFunctions) {
+                    observerFunctions.clear()
+                }
             }
             else -> {}
         }
@@ -105,8 +125,6 @@ abstract class Observable(protected val ctx: Ctx) : VmObserver {
 
     override fun onStopped(vm: FlxVM) {
         stop()
-        ctx.vm?.removeObserver(this)
-        ctx.vm?.dispose()
     }
 
     open fun getErrorDescription(): String = errorMessage

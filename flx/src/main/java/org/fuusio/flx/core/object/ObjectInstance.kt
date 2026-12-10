@@ -34,15 +34,18 @@ class ObjectInstance(val declaration: ObjectDeclaration, internal val scope: Ctx
     fun get(ctx: Ctx, name: String): Any {
         val property = declaration.getProperty(name)
             ?: throw ObjectException(ctx, "Object '${declaration.name}' has no property '$name'")
-        return scope.getAssignment(property.name)!!.get()
+        val assignment = scope.getOwnAssignment(property.name)
+            ?: throw ObjectException(ctx, "Property '$name' of object '${declaration.name}' is not initialized yet")
+        return assignment.get()
     }
 
     fun set(ctx: Ctx, name: String, value: Any): Any {
         val property = declaration.getProperty(name)
             ?: throw ObjectException(ctx, "Object '${declaration.name}' has no property '$name'")
-        when (val assignment = scope.getAssignment(property.name)) {
+        when (val assignment = scope.getOwnAssignment(property.name)) {
             is VarAssignment -> assignment.set(value)
             is ValAssignment -> throw ObjectException(ctx, "Property '$name' of object '${declaration.name}' is a val and cannot be changed")
+            null -> throw ObjectException(ctx, "Property '$name' of object '${declaration.name}' is not initialized yet")
             else -> throw ObjectException(ctx, "Object '${declaration.name}' has no property '$name'")
         }
         return value
@@ -50,6 +53,6 @@ class ObjectInstance(val declaration: ObjectDeclaration, internal val scope: Ctx
 
     override fun toString(): String =
         declaration.properties.joinToString(", ", "${declaration.name}{", "}") { property ->
-            "${property.name.name} = ${scope.getAssignment(property.name)?.get()?.toLiteral()}"
+            "${property.name.name} = ${scope.getOwnAssignment(property.name)?.get()?.toLiteral()}"
         }
 }

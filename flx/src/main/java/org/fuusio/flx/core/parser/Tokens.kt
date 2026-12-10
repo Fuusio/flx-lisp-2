@@ -216,13 +216,30 @@ class BaseIntegerToken(val value: Number) : Token() {
             val index = normalizedTokenString.indexOf('r')
 
             return try {
-                val base = tokenString.substring(0, index).toInt()
-                val valueString = tokenString.substring(index + 1)
-                when (valueString.last()) {
-                    'B' -> BaseIntegerToken(valueString.substring(0, valueString.length - 1).toByte(base))
-                    'L' -> BaseIntegerToken(valueString.substring(0, valueString.length - 1).toLong(base))
-                    else -> BaseIntegerToken(valueString.toIntOrNull(base) ?: valueString.toLong(base))
+                val isNegative = tokenString.startsWith(HYPHEN)
+                val baseStart = if (isNegative) 1 else 0
+                val base = tokenString.substring(baseStart, index).toInt()
+                if (base < Character.MIN_RADIX || base > Character.MAX_RADIX) {
+                    return ErrorToken(ParserErrorCode.INVALID_BASE_INTEGER, tokenString)
                 }
+                val valueString = tokenString.substring(index + 1)
+                if (valueString.isEmpty()) {
+                    return ErrorToken(ParserErrorCode.INVALID_BASE_INTEGER, tokenString)
+                }
+                val last = valueString.last()
+                val signedDigits = if (isNegative) "-$valueString" else valueString
+                val number: Number = when {
+                    last == 'B' && base <= 11 -> {
+                        val digits = valueString.substring(0, valueString.length - 1)
+                        (if (isNegative) "-$digits" else digits).toByte(base)
+                    }
+                    last == 'L' && base <= 21 -> {
+                        val digits = valueString.substring(0, valueString.length - 1)
+                        (if (isNegative) "-$digits" else digits).toLong(base)
+                    }
+                    else -> signedDigits.toIntOrNull(base) ?: signedDigits.toLong(base)
+                }
+                BaseIntegerToken(number)
             } catch (_: Exception) {
                 ErrorToken(ParserErrorCode.INVALID_BASE_INTEGER, tokenString)
             }
@@ -312,6 +329,14 @@ class HexadecimalToken(val value: Number) : Token() {
             // "0x" or "-0x" before the digits; the sign used to be left in, so -0xFF failed.
             val isNegative = tokenString.startsWith(HYPHEN)
             val digitsStart = if (isNegative) 3 else 2
+            val validPrefix = if (isNegative) {
+                tokenString.startsWith("-0x", ignoreCase = true)
+            } else {
+                tokenString.startsWith("0x", ignoreCase = true)
+            }
+            if (!validPrefix || tokenString.length <= digitsStart) {
+                return ErrorToken(ParserErrorCode.INVALID_HEXADECIMAL, tokenString)
+            }
 
             return try {
                 val value: Number = when (tokenString.last()) {
@@ -404,11 +429,11 @@ class KeywordToken(val string: String) : Token() {
     }
 }
 
-class RegexToken(val string: String) : Token() {
+class RegexToken(val string: String, private val regex: Regex = string.toRegex()) : Token() {
 
     override fun content() = string
 
-    override fun toObject(): Regex = string.toRegex()
+    override fun toObject(): Regex = regex
 
     companion object {
 
@@ -427,16 +452,27 @@ class RegexToken(val string: String) : Token() {
         }
 
         private fun parseRegex(stream: CharStream): Token {
-            while(stream.hasNext()) {
+            val buffer = StringBuilder()
+            var escaped = false
+            while (stream.hasNext()) {
                 val char = stream.next()
                 when {
-                    char == DOUBLE_QUOTE -> {
-                        val tokenString = stream.getTokenString(true)
-                        return RegexToken(tokenString.substring(2, tokenString.length - 1))
+                    escaped -> {
+                        if (char != DOUBLE_QUOTE) buffer.append(BACKSLASH)
+                        buffer.append(char)
+                        escaped = false
                     }
-
+                    char == BACKSLASH -> escaped = true
+                    char == DOUBLE_QUOTE -> {
+                        val pattern = buffer.toString()
+                        return try {
+                            RegexToken(pattern, pattern.toRegex())
+                        } catch (_: Exception) {
+                            ErrorToken(ParserErrorCode.FAILED_TO_PARSE_REGEX, stream.position)
+                        }
+                    }
                     TokenChar.isRegexEndChar(char) -> return ErrorToken(ParserErrorCode.FAILED_TO_PARSE_REGEX, stream.position)
-                    else -> {}
+                    else -> buffer.append(char)
                 }
             }
             return ErrorToken(ParserErrorCode.FAILED_TO_PARSE_REGEX, stream.position)

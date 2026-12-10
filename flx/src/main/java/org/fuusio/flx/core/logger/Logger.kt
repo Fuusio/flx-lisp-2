@@ -17,23 +17,29 @@
  */
 package org.fuusio.flx.core.logger
 
-class Logger {
+class Logger(private val maxEntries: Int = DEFAULT_MAX_ENTRIES) {
 
-    private val logEntries = mutableListOf<LogEntry>()
+    private val logEntries = ArrayDeque<LogEntry>()
     private val observers = mutableSetOf<LoggerObserver>()
 
-    fun getEntries(): List<LogEntry> = logEntries
+    fun getEntries(): List<LogEntry> = synchronized(logEntries) { logEntries.toList() }
 
     fun addObserver(observer: LoggerObserver) {
-        observers.add(observer)
+        synchronized(observers) {
+            observers.add(observer)
+        }
     }
 
     fun removeObserver(observer: LoggerObserver) {
-        observers.remove(observer)
+        synchronized(observers) {
+            observers.remove(observer)
+        }
     }
 
     fun clearLog() {
-        logEntries.clear()
+        synchronized(logEntries) {
+            logEntries.clear()
+        }
     }
 
     fun info(message: String) {
@@ -54,7 +60,17 @@ class Logger {
 
     private fun addEntry(logLevel: LogLevel, message: String) {
         val entry = LogEntry(System.currentTimeMillis(), logLevel, message)
-        logEntries.add(entry)
-        observers.forEach { observer -> observer.onLogEntry(entry) }
+        synchronized(logEntries) {
+            if (maxEntries > 0) {
+                while (logEntries.size >= maxEntries) logEntries.removeFirst()
+                logEntries.addLast(entry)
+            }
+        }
+        val snapshot = synchronized(observers) { observers.toList() }
+        snapshot.forEach { observer -> observer.onLogEntry(entry) }
+    }
+
+    companion object {
+        const val DEFAULT_MAX_ENTRIES = 1_000
     }
 }

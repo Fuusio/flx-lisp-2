@@ -26,20 +26,24 @@ import org.fuusio.flx.core.vm.Ctx
 
 class ParsedForm(val literal: String) : EvaluableObject() {
 
+    @Volatile
     private var parsedForms: List<Any>? = null
 
     override fun eval(ctx: Ctx): Any {
-        if (parsedForms == null) {
+        var forms = parsedForms
+        if (forms == null) {
             val parserObserver = object : ParserObserver {
                 override fun onNext(parsingResult: Any) {}
                 override fun onError(error: ParserError) {
                     throw ParseException(ctx, error, literal)
                 }
             }
-            parsedForms =  FormParser(parserObserver).parse(ParsingContext(), literal)
+            forms = FormParser(parserObserver).parse(ParsingContext(), literal)
+            parsedForms = forms
         }
         var result: Any = Null
-        parsedForms?.forEach { form ->
+        for (form in forms) {
+            if (ctx.vm?.canContinue() == false) break
             result = form.eval(ctx)
         }
         return result

@@ -22,6 +22,7 @@ import android.os.Looper
 import org.fuusio.flx.core.util.Literals
 import org.fuusio.flx.core.vm.Ctx
 import java.util.*
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.fixedRateTimer
 
 class PeriodicTimerObservable(ctx: Ctx, private val initialDelay: Long = 0L, private val period: Long = 1000L)
@@ -29,9 +30,14 @@ class PeriodicTimerObservable(ctx: Ctx, private val initialDelay: Long = 0L, pri
 
     private var elapsedTime = 0L
 
-    private lateinit var timer: Timer
+    private var timer: Timer? = null
+    private var handler: Handler? = null
 
     override fun doStart(): Boolean {
+        if (initialDelay < 0L || period <= 0L) {
+            errorMessage = "PeriodicTimerObservable requires initialDelay >= 0 and period > 0"
+            return false
+        }
         startTimer()
         return true
     }
@@ -44,28 +50,39 @@ class PeriodicTimerObservable(ctx: Ctx, private val initialDelay: Long = 0L, pri
         stopTimer()
     }
 
-    override fun getErrorDescription() = Literals.EMPTY_STRING
+    override fun getErrorDescription() = errorMessage.ifEmpty { Literals.EMPTY_STRING }
 
     private fun startTimer() {
-        val handler = Handler(Looper.getMainLooper())
+        val mainHandler = Handler(Looper.getMainLooper())
+        handler = mainHandler
 
-        timer = fixedRateTimer(period = period, initialDelay = initialDelay, name = "PeriodicTimerObservable-Timer-${index++}") {
-
+        timer = fixedRateTimer(
+            name = "PeriodicTimerObservable-Timer-${index.incrementAndGet()}",
+            daemon = true,
+            initialDelay = initialDelay,
+            period = period,
+        ) {
             if (executionState.isStarted()) {
                 val timeNow = System.currentTimeMillis()
                 elapsedTime += period
-                handler.post {  dispatch(ctx, arrayOf(timeNow, elapsedTime)) }
+                val elapsed = elapsedTime
+                mainHandler.post {
+                    if (executionState.isStarted()) dispatch(ctx, arrayOf(timeNow, elapsed))
+                }
             }
         }
     }
 
     private fun stopTimer() {
-        timer.cancel()
-        timer.purge()
+        timer?.cancel()
+        timer?.purge()
+        timer = null
+        handler?.removeCallbacksAndMessages(null)
+        handler = null
     }
 
     companion object {
-        private var index = 0
+        private val index = AtomicInteger(0)
     }
 
     override fun toString(): String =

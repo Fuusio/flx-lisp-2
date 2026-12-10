@@ -31,6 +31,7 @@ object Flx {
 
     var logger = Logger()
 
+    @Volatile
     private var rootContext: Ctx? = null
 
     var ctx: Ctx
@@ -66,7 +67,7 @@ object Flx {
     }
 
     fun reset() {
-        ctx.reset()
+        rootContext?.reset()
         keywords.clear()
         symbols.clear()
         synchronized(identifiedSymbols) { identifiedSymbols.clear() }
@@ -94,7 +95,10 @@ object Flx {
     fun getSymbol(macroSpec: MacroSpec) = macroSymbols[macroSpec.getId()]!!
 
     fun getSymbol(string: String): Symbol =
-        functionSymbols[string] ?: (macroSymbols[string] ?: (constantSymbols[string] ?: (symbols.get(string) ?: internSymbol(string))))
+        functionSymbols[string]
+            ?: macroSymbols[string]
+            ?: constantSymbols[string]
+            ?: symbols.getOrPut(string) { Symbol(string) }
 
     /**
      * The symbol the parser produces for [string]: a built-in function, then a macro, then a
@@ -104,8 +108,7 @@ object Flx {
         functionSymbolsByName[string]
             ?: macroSymbolsByName[string]
             ?: constantSymbols[string]
-            ?: symbols.get(string)
-            ?: internSymbol(string)
+            ?: symbols.getOrPut(string) { Symbol(string) }
 
     /**
      * The built-ins that share [spec]'s name, [spec] itself included, in the order they were

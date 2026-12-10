@@ -21,15 +21,21 @@ import org.fuusio.flx.Flx
 import org.fuusio.flx.FlxUnitTest
 import org.fuusio.flx.Program
 import org.fuusio.flx.core.error.FlxException
+import org.fuusio.flx.core.error.FormTrace
 import org.fuusio.flx.core.error.InvalidArgException
 import org.fuusio.flx.core.error.InvalidNumberOfArgsException
+import org.fuusio.flx.core.error.ObjectException
 import org.fuusio.flx.core.error.ParseException
+import org.fuusio.flx.core.function.FunctionSpec
+import org.fuusio.flx.core.logger.Logger
 import org.fuusio.flx.core.macro.MacroSpec
 import org.fuusio.flx.core.macro.fnWhenWithArgument
 import org.fuusio.flx.core.`object`.MethodCall
 import org.fuusio.flx.core.`object`.ObjectDeclaration
 import org.fuusio.flx.core.`object`.ObjectMethod
-import org.fuusio.flx.core.function.FunctionSpec
+import org.fuusio.flx.core.`object`.PropertyDeclaration
+import org.fuusio.flx.core.`object`.PropertyGetter
+import org.fuusio.flx.core.`object`.PropertySetter
 import org.fuusio.flx.core.type.Array
 import org.fuusio.flx.core.type.Map
 import org.fuusio.flx.core.type.impl.ImmutableArray
@@ -213,5 +219,81 @@ class HighImpactBugFixesTest : FlxUnitTest() {
         val ctx = initVM()
         val nonCallable = list(1, 2, 3)
         assertEquals(nonCallable, Evaluator.eval(ctx, nonCallable))
+    }
+
+    @Test
+    fun `Logger bounds entries and returns defensive snapshot`() {
+        val logger = Logger(maxEntries = 3)
+        for (i in 1..5) logger.info("msg-$i")
+        val snapshot = logger.getEntries()
+        assertEquals(listOf("msg-3", "msg-4", "msg-5"), snapshot.map { it.message })
+        logger.clearLog()
+        assertEquals(3, snapshot.size)
+        assertTrue(logger.getEntries().isEmpty())
+    }
+
+    @Test
+    fun `Flx reset does not throw NPE when uninitialized`() {
+        Flx.finalize()
+        Flx.reset()
+        assertFalse(Flx.isInitialized())
+    }
+
+    @Test
+    fun `FormTrace records and clears atomically`() {
+        val error = IllegalStateException("boom")
+        val form = "failed-form"
+        FormTrace.clear()
+        FormTrace.record(error, form)
+        assertEquals(form, FormTrace.formOf(error))
+        FormTrace.clear()
+        assertEquals(null, FormTrace.formOf(error))
+    }
+
+    @Test
+    fun `BaseIntegerToken handles uppercase hex digits and negative base literals`() {
+        assertEquals(27, eval("16r1B"))
+        assertEquals(11, eval("16rB"))
+        assertEquals(-255, eval("-16rFF"))
+        assertEquals(-5, eval("-2r101"))
+    }
+
+    @Test
+    fun `HexadecimalToken rejects invalid prefixes like 1xFF`() {
+        assertThrows(ParseException::class.java) { eval("1xFF") }
+        assertThrows(ParseException::class.java) { eval("-5x10") }
+        assertEquals(255, eval("0xFF"))
+        assertEquals(-255, eval("-0xFF"))
+    }
+
+    @Test
+    fun `RegexToken reports ParseException for invalid syntax and handles escaped quotes`() {
+        assertThrows(ParseException::class.java) { eval("#\"[\"") }
+        val regex = eval("#\"a\\\"b\"") as Regex
+        assertTrue(regex.matches("a\"b"))
+    }
+
+    @Test
+    fun `ObjectInstance does not read or mutate enclosing scope for uninitialized property`() {
+        val ctx = initVM()
+        list(MacroSpec.VAR, Flx.getSymbol("b"), 99L).eval(ctx)
+        val decl = ObjectDeclaration(
+            "EarlyAccess",
+            1,
+            listOf(
+                PropertyDeclaration(
+                    Flx.getSymbol("a"),
+                    isMutable = false,
+                    initialValue = list(PropertySetter("b"), Flx.getSymbol("this"), 1L),
+                ),
+                PropertyDeclaration(Flx.getSymbol("b"), isMutable = true, initialValue = 2L),
+            ),
+            emptyList(),
+        )
+        list(MacroSpec.VAL, Flx.getSymbol("EarlyAccess.new"), decl).eval(ctx)
+        assertThrows(ObjectException::class.java) {
+            list(Flx.getSymbol("EarlyAccess.new")).eval(ctx)
+        }
+        assertEquals(99L, Flx.getSymbol("b").eval(ctx))
     }
 }

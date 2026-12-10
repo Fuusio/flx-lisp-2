@@ -199,6 +199,12 @@ open class Ctx(
         return default
     }
 
+    internal fun getOwnAssignment(symbol: Symbol): Assignment? {
+        val slot = slotIndex(symbol)
+        if (slot >= 0) return SlotAssignment(slotValues!!, slot)
+        return assignments?.get(symbol.name)
+    }
+
     internal fun getAssignment(symbol: Symbol): Assignment? {
         val name = symbol.name
         var scope: Ctx? = this

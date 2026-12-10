@@ -1612,7 +1612,7 @@ fun fnPeriodicTimerObservable(
 
 fun fnTimerObservable(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): TimerObservable {
     val period = (args[0] as Number).toLong()
-    return TimerObservable(ctx, period)
+    return TimerObservable(ctx, period = period)
 }
 
 fun fnSubscriptionStart(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Subscription {
