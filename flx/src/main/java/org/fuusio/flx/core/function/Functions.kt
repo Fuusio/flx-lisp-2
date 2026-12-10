@@ -806,9 +806,16 @@ private fun resolveMapKey(map: Map, step: Any): Any {
     if (map.containsKey(step)) return step
     if (step is Keyword && map.containsKey(step.symbol.name)) return step.symbol.name
     if (step is String) {
-        map.keys().firstOrNull { key ->
-            (key as? String ?: key.toLiteral()) == step || (key is Keyword && key.symbol.name == step)
-        }?.let { return it }
+        if (map.isNotEmpty()) {
+            val keywordName = if (step.length > 1 && step.startsWith(':')) step.substring(1) else step
+            if (keywordName.isNotEmpty()) {
+                val kw = Flx.getKeyword(keywordName)
+                if (map.containsKey(kw)) return kw
+            }
+            map.keys().firstOrNull { key ->
+                (key as? String ?: key.toLiteral()) == step
+            }?.let { return it }
+        }
         if (step.length > 1 && step.startsWith(':')) return Flx.getKeyword(step.substring(1))
     }
     return step
@@ -885,11 +892,11 @@ fun fnJsonGet(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Any {
     }
     if (field.contains('/')) {
         val fields = field.split("/")
-        fields.forEach { key ->
+        fields.forEachIndexed { index, key ->
             when (val value = jsonObject[key]) {
                 is JsonObject -> jsonObject = value
                 null -> return if (args.size == 3) args[2] else Null
-                else -> return value
+                else -> return if (index == fields.lastIndex) value else if (args.size == 3) args[2] else Null
             }
         }
         return jsonObject
@@ -1927,7 +1934,7 @@ fun fnSequenceGroupBy(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): M
     val groups = LinkedHashMap<Any, MutableList<Any>>()
     for (i in elements.indices) {
         val elem = elements[i]
-        val key = invokeUnary(ctx, keySelector, elem)
+        val key = invokeUnary(ctx, keySelector, elem).asKey()
         groups.getOrPut(key) { ArrayList() }.add(elem)
     }
     val mapEntries = LinkedHashMap<Any, Any>(hashCapacityFor(groups.size))
@@ -1966,31 +1973,27 @@ fun fnRange(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Array {
     if (step > 0L && start >= end) return ImmutableArray()
     if (step < 0L && start <= end) return ImmutableArray()
 
-    val longCount = if (step > 0L) {
-        (end - start + step - 1L) / step
+    val span = if (step > 0L) {
+        java.math.BigInteger.valueOf(end).subtract(java.math.BigInteger.valueOf(start))
     } else {
-        (start - end - step - 1L) / (-step)
+        java.math.BigInteger.valueOf(start).subtract(java.math.BigInteger.valueOf(end))
     }
+    val absStep = java.math.BigInteger.valueOf(step).abs()
+    val countBig = span.add(absStep).subtract(java.math.BigInteger.ONE).divide(absStep)
     // Refused before it is built: a range of a billion numbers ended the program out of memory.
-    // (A span too wide for a Long wraps negative, and is as much too large.)
-    if (longCount < 0L || longCount > MAX_GENERATED_ELEMENTS) throw ResultTooLargeException(ctx, "range", "$MAX_GENERATED_ELEMENTS numbers")
-    val count = longCount.toInt()
+    if (countBig > java.math.BigInteger.valueOf(MAX_GENERATED_ELEMENTS)) {
+        throw ResultTooLargeException(ctx, "range", "$MAX_GENERATED_ELEMENTS numbers")
+    }
+    val count = countBig.toInt()
     val useLong = args.any { it is Long } ||
         start < Int.MIN_VALUE || start > Int.MAX_VALUE ||
         end < Int.MIN_VALUE || end > Int.MAX_VALUE ||
         step < Int.MIN_VALUE || step > Int.MAX_VALUE
     val list = ArrayList<Any>(count)
     var current = start
-    if (step > 0L) {
-        while (current < end) {
-            list.add(if (useLong) current else current.toInt())
-            current += step
-        }
-    } else {
-        while (current > end) {
-            list.add(if (useLong) current else current.toInt())
-            current += step
-        }
+    for (i in 0 until count) {
+        list.add(if (useLong) current else current.toInt())
+        if (i + 1 < count) current += step
     }
     return ImmutableArray.create(list)
 }

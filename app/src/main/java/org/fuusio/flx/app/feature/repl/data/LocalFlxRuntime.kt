@@ -88,6 +88,8 @@ class LocalFlxRuntime : FlxRuntime {
     }
 
     override suspend fun reset() = withContext(Dispatchers.IO) {
+        // Stop any running script before acquiring the lock so reset() does not deadlock with evaluate().
+        vm?.stop()
         synchronized(lock) {
             vm?.stop()
             vm?.dispose()

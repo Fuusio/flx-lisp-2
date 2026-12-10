@@ -73,10 +73,12 @@ open class FlxVM(val ctx: Ctx) {
      * waits here — on the evaluating thread, never the main one — until resumed or stopped.
      */
     fun canContinue(): Boolean {
+        val state = executionState
+        if (state != ExecutionState.PAUSED) return state.isStarted()
         synchronized(pauseLock) {
             while (executionState == ExecutionState.PAUSED) pauseLock.wait()
+            return executionState.isStarted()
         }
-        return executionState.isStarted()
     }
 
     fun print(string: String) {
@@ -167,7 +169,10 @@ open class FlxVM(val ctx: Ctx) {
     fun isPaused() = executionState == ExecutionState.PAUSED
 
     fun reset() {
-        executionState = ExecutionState.IDLE
+        synchronized(pauseLock) {
+            executionState = ExecutionState.IDLE
+            pauseLock.notifyAll()
+        }
         ctx.reset()
         Flx.reset()
     }

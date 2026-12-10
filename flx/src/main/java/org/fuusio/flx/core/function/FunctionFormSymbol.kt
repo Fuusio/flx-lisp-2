@@ -40,11 +40,7 @@ abstract class FunctionFormSymbol(name: String) : Symbol(name), SystemSymbol {
     @Volatile
     var isShadowed = false
 
-    override fun get(ctx: Ctx): Any {
-        val value = ctx.get(this)
-        // Null is also what a variable explicitly set to null holds; only an unbound name falls back.
-        return if (value === Null && !ctx.isBound(this)) getSpec() else value
-    }
+    override fun get(ctx: Ctx): Any = ctx.getOrDefault(this, getSpec())
 
     override fun eval(ctx: Ctx): Any = get(ctx)
 }

@@ -186,7 +186,7 @@ class ImmutableArray(elements: kotlin.collections.List<Any> = persistentListOf()
 
     private fun isArrayOf(elementType: KClass<*>): Boolean {
         if (elements.isEmpty()) return false
-        val javaClass = elementType.java
+        val javaClass = elementType.javaObjectType
         elements.forEach { element -> if (!javaClass.isAssignableFrom(element::class.java)) return false }
         return true
     }

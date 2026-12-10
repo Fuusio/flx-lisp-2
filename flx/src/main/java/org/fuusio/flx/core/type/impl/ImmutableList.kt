@@ -43,6 +43,7 @@ import java.lang.StringBuilder
      */
 class ImmutableList(elements: kotlin.collections.List<Any> = persistentListOf()) : EvaluableObject(), List {
 
+    @Volatile
     internal var elements: kotlin.collections.List<Any> = elements
         private set
 
@@ -50,7 +51,9 @@ class ImmutableList(elements: kotlin.collections.List<Any> = persistentListOf())
      * How this list is called when evaluated as a form, cached from its head (see [CallPlan]), and
      * the contents it was made for: a change to the list replaces [elements], and the plan with it.
      */
+    @Volatile
     private var callPlan: CallPlan? = null
+    @Volatile
     private var callPlanElements: kotlin.collections.List<Any>? = null
 
     private fun persistentElements(): PersistentList<Any> =
@@ -123,13 +126,14 @@ class ImmutableList(elements: kotlin.collections.List<Any> = persistentListOf())
     override fun isSizable() = true
 
     override fun eval(ctx: Ctx): Any {
+        val currentElements = elements
         var plan = callPlan
-        if (plan == null || callPlanElements !== elements) {
+        if (plan == null || callPlanElements !== currentElements) {
             // Plan first, then the contents it belongs to: a racing reader that sees the new
             // contents also sees the plan made for them.
             plan = CallPlan.of(this)
             callPlan = plan
-            callPlanElements = elements
+            callPlanElements = currentElements
         }
         // One volatile read when not debugging.
         Debugging.debugger?.beforeEval(ctx, this)

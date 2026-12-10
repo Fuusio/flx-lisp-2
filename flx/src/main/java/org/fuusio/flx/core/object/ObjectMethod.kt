@@ -18,6 +18,7 @@
 package org.fuusio.flx.core.`object`
 
 import org.fuusio.flx.core.NAME_ANONYMOUS
+import org.fuusio.flx.core.Null
 import org.fuusio.flx.core.ReturnSignal
 import org.fuusio.flx.core.Symbol
 import org.fuusio.flx.core.error.ObjectException
@@ -58,6 +59,7 @@ class ObjectMethod(
                 throw StackDepthExceededException(ctx, name)
             }
             if (result !is RecurValues) return result
+            if (frame.vm?.canContinue() == false) return Null
             values = result.values
             if (!frame.canReuseForRecur()) {
                 frame = instance.scope.createFrame(ctx)
@@ -67,4 +69,10 @@ class ObjectMethod(
 
     override fun toString(): String =
         "ObjectMethod[ name = \"$name\", parameters = [${parameters.joinToString(" ")}], body = ${functionBody.toLiteral()} ]"
+
+    companion object {
+        init {
+            StackDepthExceededException.preload()
+        }
+    }
 }

@@ -34,8 +34,8 @@ class SignatureSpec(
     // Facts about the signature that checkArgs used to recompute on every call.
     private val types: Array<FlxType> = Array(argSpecs.size) { i -> argSpecs[i].type }
     private val isRepeatable: Boolean = argSpecs.isNotEmpty() && argSpecs.last().isRepeatable()
-    private val isOptionalOrVararg: Boolean =
-        argSpecs.isNotEmpty() && (argSpecs.last().isOptional() || argSpecs.last().isVarArg())
+    private val isVarArg: Boolean = argSpecs.isNotEmpty() && argSpecs.last().isVarArg()
+    private val isOptional: Boolean = argSpecs.isNotEmpty() && argSpecs.last().isOptional()
 
     /** Every argument accepts anything, so only the count needs checking. */
     internal val acceptsAnyTypes: Boolean = argSpecs.all { it.type === CoreType.ANY }
@@ -122,15 +122,13 @@ class SignatureSpec(
         }
 
     fun checkArgsCount(argValues: Array<Any>) =
-            if (isRepeatable) {
-                argValues.size >= argSpecs.size &&
+            when {
+                isRepeatable ->
+                    argValues.size >= argSpecs.size &&
                         (argValues.size - firstRepeatableArgIndex) % repeatableArgsCount == 0
-            } else {
-                if (isOptionalOrVararg) {
-                    argValues.size >= argSpecs.size - 1
-                } else {
-                    argValues.size == argSpecs.size
-                }
+                isVarArg -> argValues.size >= argSpecs.size - 1
+                isOptional -> argValues.size == argSpecs.size - 1 || argValues.size == argSpecs.size
+                else -> argValues.size == argSpecs.size
             }
 
     fun getArgError(args: Array<Any>): ArgError? {

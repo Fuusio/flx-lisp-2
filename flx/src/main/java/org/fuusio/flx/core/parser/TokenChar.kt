@@ -67,16 +67,21 @@ enum class TokenChar(
 
     companion object {
 
-        private val mapping = hashMapOf<Char, TokenChar>()
+        private val asciiMapping = arrayOfNulls<TokenChar>(128)
 
         init {
-            entries.forEach { value -> mapping[value.char] = value }
+            entries.forEach { value ->
+                if (value.char.code < asciiMapping.size) asciiMapping[value.char.code] = value
+            }
         }
 
-        fun get(char: Char) = mapping[char] ?: NUL
+        fun get(char: Char) = listed(char) ?: NUL
 
         /** The listed character, or null for any other (letters, digits, ...), which is never a delimiter. */
-        private fun listed(char: Char): TokenChar? = mapping[char]
+        private fun listed(char: Char): TokenChar? {
+            val code = char.code
+            return if (code < asciiMapping.size) asciiMapping[code] else null
+        }
 
         /** Whitespace or a listed delimiter: ( ) [ ] { } " ; or the end of the input. */
         fun isDelimiter(char: Char) = char.isWhitespace() || listed(char)?.isTokenEndChar == true

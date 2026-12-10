@@ -65,10 +65,7 @@ fun fnAssign(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Any {
 
 fun fnWhenWithArgument(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Any {
     val switchValue = args[0].eval(ctx)
-    val argsCount = args.size
-    val isEvenArgs = argsCount.isEven()
-    val lastIndex = argsCount - if (isEvenArgs) 0 else 1
-    for (i in 1 until lastIndex step 2) {
+    for (i in 1 until args.size - 1 step 2) {
         val caseValue = args[i].eval(ctx)
         if (equals(caseValue, switchValue) || caseValue is Else) return args[i + 1].eval(ctx)
     }
@@ -209,7 +206,14 @@ fun fnControlFlowFor(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): An
     val index = SymbolAssignment(start)
     macroCtx.addAssignment(symbol, index)
 
-    for (i in start..end step step) {
+    if (step == 0) {
+        throw InvalidArgException(
+            ctx, MacroSpec.FOR, ArgError(3, "step", CoreType.NUMBER, step::class),
+            "Step must not be zero",
+        )
+    }
+    val progression = if (step > 0) start..end step step else start downTo end step -step
+    for (i in progression) {
         index.set(i)
         result = evalLoopBodyForms(macroCtx, args, 4)
         if (!macroCtx.canContinue()) break
@@ -222,11 +226,15 @@ fun fnForEach(ctx: Ctx, args: kotlin.Array<Any>, signatureIndex: Int): Any {
     val symbol = args[0] as Symbol
     var result: Any = Null
 
+    // Evaluate the sequence in the enclosing scope before binding the loop variable, so
+    // `(forEach x x ...)` reads the outer `x` instead of seeing the newly bound `Null`.
+    val sequence = args[1].eval(ctx)
+
     // As in fnControlFlowFor: the element variable is local to the loop and updated in place.
     val element = SymbolAssignment(Null)
     macroCtx.addAssignment(symbol, element)
 
-    when (val sequence = args[1].eval(macroCtx)) {
+    when (sequence) {
         is Sequence -> {
             val count = sequence.size()
 

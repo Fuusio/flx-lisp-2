@@ -180,18 +180,23 @@ open class Ctx(
 
     // Both lookups walk the scope chain in a loop rather than recursing through each parent, which
     // keeps a deep chain off the JVM stack and costs one hash lookup per scope that has bindings.
-    open fun get(symbol: Symbol): Any {
+    open fun get(symbol: Symbol): Any = getOrDefault(symbol, Null)
+
+    /** Single-walk lookup returning [default] only when [symbol] is unbound (preserving explicit [Null] bindings). */
+    internal fun getOrDefault(symbol: Symbol, default: Any): Any {
         val name = symbol.name
         var scope: Ctx? = this
         while (scope != null) {
-            if (scope !== this && scope.overridesLookup) return scope.get(symbol)
+            if (scope !== this && scope.overridesLookup) {
+                return if (scope.isBound(symbol)) scope.get(symbol) else default
+            }
             val slot = scope.slotIndex(symbol)
             if (slot >= 0) return scope.slotValues!![slot]
             val assignment = scope.assignments?.get(name)
             if (assignment != null) return assignment.get()
             scope = scope.parent
         }
-        return Null
+        return default
     }
 
     internal fun getAssignment(symbol: Symbol): Assignment? {
@@ -211,13 +216,27 @@ open class Ctx(
         if (isArgValue) {
             addAssignment(symbol, SymbolAssignment(value))
         } else {
-            when (val assignment = getAssignment(symbol)) {
-                is VarAssignment -> assignment.set(value)
-                is SymbolAssignment -> assignment.set(value)
-                is SlotAssignment -> assignment.set(value)
-                is ValAssignment -> throw ImmutableSymbolException(this, symbol)
-                else -> addAssignment(symbol, SymbolAssignment(value))
+            val name = symbol.name
+            var scope: Ctx? = this
+            while (scope != null) {
+                val slot = scope.slotIndex(symbol)
+                if (slot >= 0) {
+                    scope.slotValues!![slot] = value
+                    return
+                }
+                val assignment = scope.assignments?.get(name)
+                if (assignment != null) {
+                    when (assignment) {
+                        is VarAssignment -> assignment.set(value)
+                        is SymbolAssignment -> assignment.set(value)
+                        is SlotAssignment -> assignment.set(value)
+                        is ValAssignment -> throw ImmutableSymbolException(this, symbol)
+                    }
+                    return
+                }
+                scope = scope.parent
             }
+            addAssignment(symbol, SymbolAssignment(value))
         }
     }
 
@@ -237,15 +256,19 @@ open class Ctx(
 
     fun getFlxVm(): FlxVM = vm ?: parent!!.getFlxVm()
 
-    fun canContinue(): Boolean = vm!!.canContinue()
+    fun canContinue(): Boolean = vm?.canContinue() ?: parent?.canContinue() ?: true
 
     fun reset() {
         assignments?.clear()
+        slotNames = null
+        slotValues = null
+        resetReturnState()
+        hasEscapedClosure = false
         parent?.reset()
     }
 
     open fun onException(exception: FlxException) {
-        parent!!.onException(exception)
+        parent?.onException(exception) ?: throw exception
     }
 
     fun addAssignment(symbol: Symbol, assignment: Assignment) {

@@ -92,16 +92,14 @@ enum class CoreType(private val argType: KClass<*>) : FlxType {
             ((this === LONG || this === INT) && (any is Int || any is Long || any is Short || any is Byte)) ||
             (this === FUNCTION && (any is Callable || any is FunctionSymbol || any is MacroSymbol))
 
-    override fun getTypeName(): String =
-        argType.simpleName!!
+    private val typeName: String = argType.simpleName!!
+
+    override fun getTypeName(): String = typeName
 
     companion object {
 
-        fun resolveType(typeName: String): FlxType? {
-            entries.forEach { value ->
-                if (value.getTypeName() == typeName) return value
-            }
-            return null
-        }
+        private val byName: kotlin.collections.Map<String, CoreType> = entries.associateBy { it.typeName }
+
+        fun resolveType(typeName: String): FlxType? = byName[typeName]
     }
 }

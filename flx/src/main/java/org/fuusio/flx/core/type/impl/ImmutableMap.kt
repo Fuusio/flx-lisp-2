@@ -93,12 +93,13 @@ class ImmutableMap private constructor(
         val remaining = args.size - startIndex
         if (remaining <= 0) return this
         if (remaining == 1) return removeKey(args[startIndex])
-        var base = persistentPairs()
-        for (i in startIndex until args.size) {
-            val key = args[i].asKey()
-            if (base.containsKey(key)) base = base.removing(key)
+        val base = persistentPairs()
+        val updated = base.mutate { map ->
+            for (i in startIndex until args.size) {
+                map.remove(args[i].asKey())
+            }
         }
-        return if (base === pairs) this else ImmutableMap(base, Unit)
+        return if (updated === pairs) this else ImmutableMap(updated, Unit)
     }
 
     fun merge(other: Map): Map {
@@ -109,10 +110,10 @@ class ImmutableMap private constructor(
     }
 
     override fun toList(): List {
-        val elements = mutableListOf<Any>()
-        pairs.keys.forEach { key ->
+        val elements = ArrayList<Any>(pairs.size * 2)
+        for ((key, value) in pairs) {
             elements.add(key)
-            elements.add(pairs[key] ?: Null)
+            elements.add(value)
         }
         return ImmutableList.create(elements)
     }
@@ -171,10 +172,10 @@ class ImmutableMap private constructor(
     }
 
     override fun toArray(): Array {
-        val elements = mutableListOf<Any>()
-        pairs.keys.forEach { key ->
+        val elements = ArrayList<Any>(pairs.size * 2)
+        for ((key, value) in pairs) {
             elements.add(key)
-            elements.add(pairs.getValue(key))
+            elements.add(value)
         }
         return ImmutableArray.create(elements)
     }
@@ -182,9 +183,9 @@ class ImmutableMap private constructor(
     override fun toBundle(ctx: Ctx): Bundle {
         val bundle = Bundle()
 
-        pairs.keys.forEach { key ->
+        for ((key, value) in pairs) {
             val bundleKey = key.toString()
-            when (val value = pairs.getValue(key)) {
+            when (value) {
                 is Array -> {
                     when {
                         value.isBooleanArray() -> bundle.putBooleanArray(bundleKey, value.toBooleanArray())
@@ -218,7 +219,7 @@ class ImmutableMap private constructor(
     override fun values(): kotlin.collections.Collection<Any> = pairs.values
 
     override fun toJson(ctx: Ctx): JsonObject = buildJsonObject {
-        pairs.keys.forEach { key ->
+        for ((key, value) in pairs) {
             val propertyKey = when (key) {
                 is String -> key
                 is Keyword -> key.toLiteral()
@@ -226,7 +227,7 @@ class ImmutableMap private constructor(
                 else -> throw InvalidJsonKeyException(ctx, key)
             }
 
-            val propertyValue: JsonElement = when (val value = pairs[key]) {
+            val propertyValue: JsonElement = when (value) {
                 is String -> JsonPrimitive(value)
                 is Boolean -> JsonPrimitive(value)
                 is Number -> JsonPrimitive(value)
@@ -238,17 +239,17 @@ class ImmutableMap private constructor(
                 is Array -> value.toJson(ctx)
                 is Map -> value.toJson(ctx)
                 is Set -> value.toJson(ctx)
-                else -> throw InvalidJsonValueException(ctx, key)
+                else -> throw InvalidJsonValueException(ctx, value)
             }
             put(propertyKey, propertyValue)
         }
     }
 
     override fun toSet(): Set {
-        val set = mutableSetOf<Any>()
-        pairs.keys.forEach { key ->
+        val set = LinkedHashSet<Any>(hashCapacityFor(pairs.size * 2))
+        for ((key, value) in pairs) {
             set.add(key)
-            set.add(pairs.getValue(key))
+            set.add(value)
         }
         return ImmutableSet.create(set)
     }

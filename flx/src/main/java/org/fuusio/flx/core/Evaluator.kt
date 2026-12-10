@@ -59,7 +59,7 @@ object Evaluator {
                             else -> throw NotCallableException(ctx, value)
                         }
                     }
-                    else -> this
+                    else -> list
                 }
             }
             list.isEmpty() -> Null

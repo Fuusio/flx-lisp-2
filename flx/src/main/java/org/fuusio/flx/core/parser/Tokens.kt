@@ -564,15 +564,17 @@ class CommentToken(val string: String) : Token() {
         fun parse(stream: CharStream): Token {
             while(stream.hasNext()) {
                 when(stream.next()) {
-                    NEW_LINE , NUL -> return createCommentToken(stream)
+                    NEW_LINE -> return createCommentToken(stream, includeEnd = true)
+                    // Leave NUL unread so TokenStream still emits ParsingCompletedToken (catching unclosed forms).
+                    NUL -> return createCommentToken(stream, includeEnd = false)
                     else -> {}
                 }
             }
-            return createCommentToken(stream)
+            return createCommentToken(stream, includeEnd = false)
         }
 
-        private fun createCommentToken(stream: CharStream): Token {
-            val tokenString = stream.getTokenString(true)
+        private fun createCommentToken(stream: CharStream, includeEnd: Boolean): Token {
+            val tokenString = stream.getTokenString(includeEnd)
             return if (tokenString.startsWith(";;")) {
                 val lastChar = tokenString.last()
                 if (lastChar == NEW_LINE || lastChar == NUL) CommentToken(tokenString.substring(0, tokenString.length - 1)) else CommentToken(tokenString)
@@ -604,15 +606,12 @@ class WhiteSpaceToken(val string: String) : Token() {
         fun parse(stream: CharStream): Token {
             while(stream.hasNext()) {
                 val char = stream.next()
-                when {
-                    char.isWhitespace() || char == NUL -> {}
-                    else -> {
-                        stream.unread() // the first non-whitespace character begins the next token
-                        return TOKEN
-                    }
+                if (!char.isWhitespace()) {
+                    stream.unread() // the first non-whitespace character (including NUL) begins the next token
+                    return TOKEN
                 }
             }
-            throw IllegalStateException()
+            return TOKEN
         }
     }
 }
